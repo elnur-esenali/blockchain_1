@@ -66,7 +66,9 @@ class Blockchain(object):
             return
 
         data = json.loads(content)
-        self.chain = data.get("chain") or [self.create_genesis()]
+        if not isinstance(data, dict):
+            raise ValueError("Blockchain file must contain a JSON object")
+        self.chain = data.get("chain", [])
         self.pending_records = data.get("pending_records", [])
 
     def add_record(self, record):
@@ -117,3 +119,54 @@ class Blockchain(object):
             f"hash: {block_hash}"
         )
         return block
+
+    def verify_chain(self):
+        try:
+            self.load()
+        except (OSError, ValueError) as error:
+            print(f"Cannot read blockchain: {error}")
+            return False
+
+        if not isinstance(self.chain, list) or not self.chain:
+            print("Block 0: missing genesis block")
+            return False
+
+        previous_hash = ""
+
+        for index, block in enumerate(self.chain):
+            if not isinstance(block, dict) or not isinstance(block.get("header"), dict):
+                print(f"Block {index}: invalid header")
+                return False
+
+            header = block["header"]
+            if type(header.get("index")) is not int or header["index"] != index:
+                print(f"Block {index}: wrong block number")
+                return False
+
+            if header.get("prev_hash") != previous_hash:
+                print(f"Block {index}: wrong previous hash")
+                return False
+
+            body = block.get("body")
+            if not isinstance(body, list) or not all(isinstance(record, str) for record in body):
+                print(f"Block {index}: invalid records")
+                return False
+
+            merkle_root = MerkleTree(body).merkle_root()
+            if merkle_root != header.get("merkle_root"):
+                print(f"Block {index}: wrong Merkle root")
+                return False
+
+            block_hash = self.header_hash(header)
+            if block_hash != block.get("hash"):
+                print(f"Block {index}: wrong block hash")
+                return False
+
+            if index != 0 and not block_hash.startswith(DIFFICULTY_PREFIX):
+                print(f"Block {index}: invalid Proof of Work")
+                return False
+
+            previous_hash = block_hash
+
+        print("Blockchain is valid")
+        return True
