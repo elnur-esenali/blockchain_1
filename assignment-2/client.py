@@ -1,6 +1,6 @@
+# OpenAI Codex assisted with this revision. See the local commit for the exact changes.
 from __future__ import annotations
 
-import copy
 import json
 import sys
 from datetime import datetime, timezone
@@ -16,8 +16,6 @@ for path in (str(BASE_DIR), str(SRC_DIR)):
 
 from proof_of_stake import (
     WALLET_FILE,
-    compute_block_header_hash,
-    compute_merkle_root,
     create_block,
     create_genesis_block,
     get_validator_names,
@@ -25,7 +23,7 @@ from proof_of_stake import (
     unstake_coins,
 )
 from transactions import apply_transaction, build_transaction, utxo_key, validate_transaction
-from verify_chain import verify_blockchain
+from verify_chain import verify_blockchain, run_verification_checks  # assistant
 from wallet import create_account, load_wallets
 
 DEFAULT_CHAIN_FILE = str(BASE_DIR / "chain_pos.json")
@@ -70,6 +68,10 @@ class BlockchainClient:
             self.chain = data
             self.pending_txs = []
 
+        ok, message = verify_blockchain(self.chain, self.wallet_file, self.starting_validator)  # assistant
+        if not ok:  # assistant
+            self.utxo_set = {}  # assistant
+            raise ValueError(message)  # assistant
         self.rebuild_utxo_set()
 
     def save(self) -> None:
@@ -144,9 +146,14 @@ class BlockchainClient:
     def send_coins(self, sender_name: str, recipient_name: str, amount: int) -> tuple[bool, str]:
         self.load_or_init()
         if sender_name not in self.wallets or recipient_name not in self.wallets:
+            print("REJECTED: unknown account")  # assistant
             return False, "Unknown account"
 
-        sender = self.wallets[sender_name]
+        if type(amount) is not int or amount <= 0:  # assistant
+            reason = "amount must be a positive whole integer"  # assistant
+            print(f"REJECTED: {reason}")  # assistant
+            return False, reason  # assistant
+        sender = self.wallets[sender_name]  # assistant
         recipient = self.wallets[recipient_name]
         addr = sender["address"]
         priv = tuple(sender["private_key"])
@@ -233,7 +240,7 @@ class BlockchainClient:
         print(f"Validator: {header['validator']}")
         print(f"Transactions: {len(block['transactions'])}")
         for tx in block["transactions"]:
-            print(f"  - {tx['id'][:16]}... ({tx['type']})")
+            print(f"  - {tx['id']} ({tx['type']})")  # assistant
         print("View: virtual assistant")
 
     def va_find_transaction(self, tx_id: str) -> None:
@@ -244,20 +251,29 @@ class BlockchainClient:
                     print(f"Transaction: {tx_id}")
                     print("Status: confirmed")
                     print(f"Block: {block['header']['index']}")
-                    print(f"Inputs: {len(tx.get('inputs', []))}")
-                    print(f"Outputs: {len(tx.get('outputs', []))}")
+                    self.va_show_io(tx)  # assistant
                     print("View: virtual assistant")
                     return
         for tx in self.pending_txs:
             if tx.get("id") == tx_id:
                 print(f"Transaction: {tx_id}")
                 print("Status: waiting")
-                print(f"Inputs: {len(tx.get('inputs', []))}")
-                print(f"Outputs: {len(tx.get('outputs', []))}")
+                self.va_show_io(tx)  # assistant
                 print("View: virtual assistant")
                 return
         print("Transaction not found")
         print("View: virtual assistant")
+
+    def va_show_io(self, tx: dict[str, Any]) -> None:  # assistant
+        names = get_validator_names(self.wallets)  # assistant
+        print(f"Inputs: {len(tx['inputs'])}")  # assistant
+        for inp in tx["inputs"]:  # assistant
+            print(f"  {inp['txid']}:{inp['out_index']}")  # assistant
+        print(f"Outputs: {len(tx['outputs'])}")  # assistant
+        for idx, out in enumerate(tx["outputs"]):  # assistant
+            target = names.get(out["address"], out["address"])  # assistant
+            state = "locked" if out["locked"] else "available"  # assistant
+            print(f"  {idx}  {target}  {out['amount']}  {state}")  # assistant
 
     def va_show_accounts(self, focus_name: str | None = None) -> None:
         self.load_or_init()
@@ -304,7 +320,15 @@ class BlockchainClient:
                     delta = out_amt - in_amt
                     if tx_type in {"genesis", "faucet", "reward"}:
                         counterparty = f"from {tx_type}"
-                    elif external_recipients:
+                    elif in_amt == 0:  # assistant
+                        owners = set()  # assistant
+                        for inp in tx["inputs"]:  # assistant
+                            source = self._find_tx_by_id(inp["txid"])  # assistant
+                            if source:  # assistant
+                                owner = source["outputs"][inp["out_index"]]["address"]  # assistant
+                                owners.add(addr_to_name.get(owner, owner[:10]))  # assistant
+                        counterparty = "from " + ", ".join(sorted(owners))  # assistant
+                    elif external_recipients:  # assistant
                         counterparty = f"to {', '.join(external_recipients)}"
                     else:
                         counterparty = "self"
@@ -319,11 +343,6 @@ class BlockchainClient:
                 if tx.get("id") == txid:
                     return tx
         return None
-
-
-def _recompute_block(block: dict[str, Any]) -> None:
-    block["header"]["merkle_root"] = compute_merkle_root(block["transactions"])
-    block["hash"] = compute_block_header_hash(block["header"])
 
 
 def _read_int(prompt: str) -> int | None:
@@ -370,46 +389,7 @@ def run_demo(cleanup_existing: bool = False) -> None:
     print("Validators chosen:", sorted(validators_seen))
 
     client_2.load_or_init()
-    verify_blockchain(client_2.chain, str(wallet_path), "Victor_bot")
-
-    attack_amount = copy.deepcopy(client_2.chain)
-    if len(attack_amount) > 1 and attack_amount[1]["transactions"]:
-        tx = next(
-            (t for t in attack_amount[1]["transactions"] if t.get("type") != "reward"),
-            attack_amount[1]["transactions"][0],
-        )
-        tx["outputs"][0]["amount"] += 500
-        _recompute_block(attack_amount[1])
-    verify_blockchain(attack_amount, str(wallet_path), "Victor_bot")
-
-    attack_double = copy.deepcopy(client_2.chain)
-    if len(attack_double) > 2:
-        spent_tx = next(
-            (t for t in attack_double[1]["transactions"] if t.get("type") != "reward"),
-            None,
-        )
-        if spent_tx is None and attack_double[1]["transactions"]:
-            spent_tx = attack_double[1]["transactions"][0]
-        if spent_tx is not None:
-            attack_double[2]["transactions"].append(copy.deepcopy(spent_tx))
-            _recompute_block(attack_double[2])
-    verify_blockchain(attack_double, str(wallet_path), "Victor_bot")
-
-    attack_sig = copy.deepcopy(client_2.chain)
-    if len(attack_sig) > 1:
-        sig = attack_sig[1]["header"].get("signature")
-        attack_sig[1]["header"]["signature"] = (sig + 1) if isinstance(sig, int) else "forged"
-    verify_blockchain(attack_sig, str(wallet_path), "Victor_bot")
-
-    attack_val = copy.deepcopy(client_2.chain)
-    if len(attack_val) > 1:
-        wallets = load_wallets(str(wallet_path))
-        other = next((n for n in wallets if n != attack_val[1]["header"].get("validator")), None)
-        if other:
-            attack_val[1]["header"]["validator"] = other
-            attack_val[1]["header"]["validator_address"] = wallets[other]["address"]
-            _recompute_block(attack_val[1])
-    verify_blockchain(attack_val, str(wallet_path), "Victor_bot")
+    run_verification_checks(client_2.chain, client_2.wallet_file, client_2.starting_validator)  # assistant
 
 
 def interactive_menu() -> None:
@@ -425,11 +405,13 @@ def interactive_menu() -> None:
         print("8. Find transaction by ID")
         print("9. Verify chain")
         print("0. Exit")
+        print("View: virtual assistant")  # assistant
         choice = input("> ").strip()
         if choice == "1":
             name = input("Name: ").strip()
             if name:
                 client.create_user_account(name)
+                print(f"Account ready: {name}")  # assistant
         elif choice == "2":
             name = input("Focus account (or empty): ").strip() or None
             client.va_show_accounts(name)
@@ -438,19 +420,24 @@ def interactive_menu() -> None:
             r = input("To: ").strip()
             amt = _read_int("Amount: ")
             if amt is not None:
-                client.send_coins(s, r, amt)
+                if client.send_coins(s, r, amt)[0]:  # assistant
+                    print("Transfer queued")  # assistant
         elif choice == "4":
             name = input("Account: ").strip()
             amt = _read_int("Amount: ")
             if amt is not None:
-                client.stake(name, amt)
+                if client.stake(name, amt):  # assistant
+                    print("Stake queued")  # assistant
         elif choice == "5":
             name = input("Account: ").strip()
             amt = _read_int("Amount: ")
             if amt is not None:
-                client.unstake(name, amt)
+                if client.unstake(name, amt):  # assistant
+                    print("Unstake queued")  # assistant
         elif choice == "6":
-            client.create_new_block()
+            block = client.create_new_block()  # assistant
+            if block:  # assistant
+                print(f"Block {block['header']['index']} created by {block['header']['validator']}")  # assistant
         elif choice == "7":
             num = _read_int("Block number: ")
             if num is not None:
@@ -460,7 +447,7 @@ def interactive_menu() -> None:
             client.va_find_transaction(tx_id)
         elif choice == "9":
             client.load_or_init()
-            verify_blockchain(client.chain, client.wallet_file, client.starting_validator)
+            print("Blockchain is valid")  # assistant
         elif choice == "0":
             break
 
@@ -469,4 +456,7 @@ if __name__ == "__main__":
     if "--demo" in sys.argv:
         run_demo(cleanup_existing="--reset" in sys.argv)
     else:
-        interactive_menu()
+        try:  # assistant
+            interactive_menu()  # assistant
+        except (ValueError, OSError) as error:  # assistant
+            print(f"Cannot load chain: {error}")  # assistant

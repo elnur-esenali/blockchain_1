@@ -1,3 +1,4 @@
+# OpenAI Codex assisted with this revision. See the local commit for the exact changes.
 from __future__ import annotations
 
 import copy
@@ -13,7 +14,6 @@ for path in (str(BASE_DIR), str(SRC_DIR)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from merkle_tree import MerkleTree
 from proof_of_stake import (
     BLOCK_REWARD,
     GENESIS_STAKE,
@@ -21,12 +21,10 @@ from proof_of_stake import (
     choose_validator,
     compute_block_header_hash,
     compute_merkle_root,
-    create_genesis_block,
     get_validator_names,
 )
-from sha256 import sha256
 from signature import verify
-from transactions import apply_transaction, utxo_key, validate_transaction
+from transactions import compute_tx_id, apply_transaction, utxo_key, validate_transaction  # llm
 from wallet import load_wallets
 
 
@@ -56,7 +54,7 @@ def check_validator_and_signature_llm(
         return _fail(block_number, "missing validator wallet (llm)")  # llm
     pub_key = tuple(account["public_key"])  # llm
     signature = header.get("signature")  # llm
-    if not signature or not verify(block["hash"], signature, pub_key):  # llm
+    if type(signature) is not int or not verify(block["hash"], signature, pub_key):  # llm
         return _fail(block_number, "wrong signature (llm)")  # llm
     return True, "OK"  # llm
 
@@ -72,6 +70,7 @@ def verify_blockchain(
 
     utxo_set: dict[str, dict[str, Any]] = {}
     faucet_accounts: set[str] = set()
+    confirmed_ids: set[str] = set()  # llm
     previous_hash = ""
     blocks_after_genesis = 0
 
@@ -87,7 +86,7 @@ def verify_blockchain(
 
         header = block["header"]
         txs = block.get("transactions")
-        if not isinstance(txs, list):
+        if not isinstance(txs, list) or not txs:  # llm
             return _fail(index, "invalid transactions list")
 
         if type(header.get("index")) is not int or header["index"] != index:
@@ -100,11 +99,41 @@ def verify_blockchain(
             if header.get("previous_hash") != previous_hash:
                 return _fail(index, "wrong previous hash")
 
+        seen_inputs_in_block: set[str] = set()  # llm
+        for tx in txs:  # llm
+            if not isinstance(tx, dict) or not isinstance(tx.get("inputs"), list):  # llm
+                return _fail(index, "invalid transaction format")  # llm
+            try:  # llm
+                expected_id = compute_tx_id(tx)  # llm
+            except (KeyError, TypeError, ValueError, AttributeError):  # llm
+                return _fail(index, "malformed transaction payload")  # llm
+            if tx.get("id") != expected_id:  # llm
+                return _fail(index, "transaction ID mismatch")  # llm
+            if not isinstance(tx["type"], str):  # llm
+                return _fail(index, "invalid transaction type")  # llm
+            for inp in tx["inputs"]:  # llm
+                key = utxo_key(inp["txid"], inp["out_index"])  # llm
+                if key in seen_inputs_in_block:  # llm
+                    return _fail(index, "double spend in block")  # llm
+                seen_inputs_in_block.add(key)  # llm
+            if expected_id in confirmed_ids:  # llm
+                return _fail(index, "duplicate transaction ID")  # llm
+            confirmed_ids.add(expected_id)  # llm
+            if tx.get("type") in {"genesis", "faucet", "reward"}:  # llm
+                ok, reason = validate_transaction(tx, utxo_set)  # llm
+                if not ok:  # llm
+                    return _fail(index, reason)  # llm
+                if tx["type"] == "genesis" and index != 0:  # llm
+                    return _fail(index, "genesis outside block zero")  # llm
+
         expected_merkle = compute_merkle_root(txs)
         if header.get("merkle_root") != expected_merkle:
             return _fail(index, "wrong Merkle root")
 
-        expected_hash = compute_block_header_hash(header)
+        try:  # llm
+            expected_hash = compute_block_header_hash(header)  # llm
+        except (KeyError, TypeError):  # llm
+            return _fail(index, "incomplete block header")  # llm
         if block.get("hash") != expected_hash:
             return _fail(index, "wrong block hash")
 
@@ -114,6 +143,7 @@ def verify_blockchain(
             g_out = txs[0].get("outputs", [])
             if (
                 len(g_out) != 1
+                or g_out[0].get("address") != starting_addr  # llm
                 or g_out[0].get("amount") != GENESIS_STAKE
                 or not g_out[0].get("locked", False)
             ):
@@ -131,11 +161,6 @@ def verify_blockchain(
             return False, val_msg
 
         reward_count = 0
-        seen_inputs_in_block: set[str] = set()
-        block_tx_ids = [tx.get("id", "") for tx in txs]
-        if MerkleTree(block_tx_ids).merkle_root() != expected_merkle:
-            return _fail(index, "wrong Merkle root")
-
         for tx in txs:
             tx_type = tx.get("type")
             if tx_type == "reward":
@@ -163,9 +188,6 @@ def verify_blockchain(
 
             for inp in tx.get("inputs", []):
                 key = utxo_key(inp["txid"], inp["out_index"])
-                if key in seen_inputs_in_block:
-                    return _fail(index, "double spend in block")
-                seen_inputs_in_block.add(key)
                 utxo = utxo_set.get(key)
                 if utxo is None:
                     return _fail(index, "double spend or missing input")
@@ -227,74 +249,71 @@ def verify_blockchain(
 
 def run_attack_tests(chain_file: str = "chain_pos.json") -> None:
     path = BASE_DIR / chain_file
-    if not path.exists():
-        genesis, utxo_set = create_genesis_block("Victor_bot", WALLET_FILE)
-        chain = [genesis]
-        wallets = load_wallets(WALLET_FILE)
-        from proof_of_stake import create_block
-        from transactions import build_transaction
-        from wallet import create_account
+    if not path.exists():  # llm
+        from client import BlockchainClient  # llm
+        from uuid import uuid4  # llm
+
+        scratch = BASE_DIR / f"checks-{uuid4().hex}"  # llm
+        scratch.mkdir()  # llm
+        try:  # llm
+            sample = BlockchainClient(str(scratch / "sample.json"), str(scratch / "wallet.json"))  # llm
+            sample.create_user_account("Alice")  # llm
+            sample.create_user_account("Bob")  # llm
+            sample.create_new_block()  # llm
+            sample.send_coins("Alice", "Bob", 30)  # llm
+            sample.create_new_block()  # llm
+            run_verification_checks(sample.chain, sample.wallet_file, sample.starting_validator)  # llm
+        finally:  # llm
+            (scratch / "sample.json").unlink(missing_ok=True)  # llm
+            (scratch / "wallet.json").unlink(missing_ok=True)  # llm
+            scratch.rmdir()  # llm
+        return  # llm
+
+    with open(path, "r", encoding="utf-8") as f:  # llm
+        data = json.load(f)  # llm
+    chain = data["chain"] if isinstance(data, dict) else data  # llm
+    run_verification_checks(chain, WALLET_FILE)  # llm
 
 
-        pending = []
-        for name in ("Alice", "Bob"):
-            if name not in wallets:
-                create_account(name, bits=512, filepath=WALLET_FILE)
-        wallets = load_wallets(WALLET_FILE)
-        for name in ("Alice", "Bob"):
-            pending.append(
-                build_transaction(
-                    tx_type="faucet",
-                    inputs=[],
-                    outputs=[{"address": wallets[name]["address"], "amount": 100, "locked": False}],
-                    note="faucet",
-                )
-            )
-        create_block(chain, utxo_set, pending, wallets)
-    else:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        chain = data["chain"] if isinstance(data, dict) else data
-
-    verify_blockchain(chain)
-
-    attack_amount = copy.deepcopy(chain)
-    if len(attack_amount) > 1 and attack_amount[1]["transactions"]:
-        attack_amount[1]["transactions"][0]["outputs"][0]["amount"] += 500
-        attack_amount[1]["header"]["merkle_root"] = compute_merkle_root(
-            attack_amount[1]["transactions"]
-        )
-        attack_amount[1]["hash"] = compute_block_header_hash(attack_amount[1]["header"])
-    verify_blockchain(attack_amount)
-
-    attack_double = copy.deepcopy(chain)
-    if len(attack_double) > 2:
-        spent_tx = next(
-            (tx for tx in attack_double[1]["transactions"] if tx.get("type") != "reward"),
-            None,
-        )
-        if spent_tx:
-            attack_double[2]["transactions"].append(copy.deepcopy(spent_tx))
-            attack_double[2]["header"]["merkle_root"] = compute_merkle_root(
-                attack_double[2]["transactions"]
-            )
-    verify_blockchain(attack_double)
-
-    attack_sig = copy.deepcopy(chain)
-    if len(attack_sig) > 1:
-        sig = attack_sig[1]["header"].get("signature")
-        attack_sig[1]["header"]["signature"] = (sig + 1) if isinstance(sig, int) else "forged"
-    verify_blockchain(attack_sig)
-
-    attack_validator = copy.deepcopy(chain)
-    if len(attack_validator) > 1:
-        wallets = load_wallets(WALLET_FILE)
-        other_name = next((n for n in wallets if n != attack_validator[1]["header"].get("validator")), None)
-        if other_name:
-            attack_validator[1]["header"]["validator"] = other_name
-            attack_validator[1]["header"]["validator_address"] = wallets[other_name]["address"]
-            attack_validator[1]["hash"] = compute_block_header_hash(attack_validator[1]["header"])
-    verify_blockchain(attack_validator)
+def run_verification_checks(chain, wallet_path, starting_validator="Victor_bot"):  # llm
+    """Run each check on a separate in-memory copy of the same chain."""  # llm
+    print("Original chain")  # llm
+    ok, message = verify_blockchain(chain, wallet_path, starting_validator)  # llm
+    if not ok:  # llm
+        raise ValueError(message)  # llm
+    print(message)  # llm
+    wallets = load_wallets(wallet_path)  # llm
+    for label in ("Changed amount", "Double spend", "Forged signature", "Wrong validator"):  # llm
+        candidate = copy.deepcopy(chain)  # llm
+        print(label)  # llm
+        if len(candidate) < 2:  # llm
+            print("Skipped: create a block first")  # llm
+            continue  # llm
+        block = candidate[1]  # llm
+        header = block["header"]  # llm
+        if label == "Changed amount":  # llm
+            block["transactions"][0]["outputs"][0]["amount"] += 500  # llm
+        elif label == "Double spend":  # llm
+            payment = next(((b, tx) for b in candidate for tx in b["transactions"]  # llm
+                            if tx["type"] == "transfer"), None)  # llm
+            if payment is None:  # llm
+                print("Skipped: confirm a transfer first")  # llm
+                continue  # llm
+            containing_block, transfer = payment  # llm
+            containing_block["transactions"].append(copy.deepcopy(transfer))  # llm
+        elif label == "Forged signature":  # llm
+            header["signature"] += 1  # llm
+        else:  # llm
+            other = next((name for name in wallets if name != header["validator"]), None)  # llm
+            if other is None:  # llm
+                print("Skipped: add another account first")  # llm
+                continue  # llm
+            header["validator"] = other  # llm
+            header["validator_address"] = wallets[other]["address"]  # llm
+            block["hash"] = compute_block_header_hash(header)  # llm
+        accepted, _ = verify_blockchain(candidate, wallet_path, starting_validator)  # llm
+        if accepted:  # llm
+            raise AssertionError(f"Unexpected acceptance: {label}")  # llm
 
 
 if __name__ == "__main__":

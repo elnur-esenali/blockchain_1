@@ -1,3 +1,4 @@
+# OpenAI Codex assisted with this revision. See the local commit for the exact changes.
 from __future__ import annotations
 
 import json
@@ -108,29 +109,49 @@ def validate_transaction(
 ) -> tuple[bool, str]:
     pending_txs = pending_txs or []
     tx_type = tx.get("type")
-    if tx_type not in VALID_TYPES:
+    if not isinstance(tx_type, str) or tx_type not in VALID_TYPES:  # generated
         return _reject(f"invalid transaction type: {tx_type}")
 
     outputs = tx.get("outputs", [])
-    if not outputs:
+    if not isinstance(outputs, list) or not outputs:  # generated
         return _reject("transaction must have at least one output")
 
     for idx, out in enumerate(outputs):
+        if not isinstance(out, dict) or not isinstance(out.get("address"), str) or not out["address"]:  # generated
+            return _reject(f"output {idx} needs a recipient")  # generated
+        if type(out.get("locked")) is not bool:  # generated
+            return _reject(f"output {idx} needs a lock flag")  # generated
         if not _is_whole_positive_int(out.get("amount")):
             return _reject(f"output {idx} amount must be a positive whole integer")
 
+    inputs = tx.get("inputs")  # generated
+    if not isinstance(inputs, list):  # generated
+        return _reject("invalid inputs")  # generated
+    if any(not isinstance(inp, dict) or not isinstance(inp.get("txid"), str)  # generated
+           or type(inp.get("out_index")) is not int or inp["out_index"] < 0 for inp in inputs):  # generated
+        return _reject("invalid input reference")  # generated
+    if type(tx.get("timestamp")) not in (int, float) or tx.get("id") != compute_tx_id(tx):  # generated
+        return _reject("transaction ID mismatch")  # generated
+    if any(ptx.get("id") == tx["id"] for ptx in pending_txs):  # generated
+        return _reject("duplicate pending transaction")  # generated
+
     if tx_type in NO_INPUT_TYPES:
+        if inputs or len(outputs) != 1 or outputs[0]["locked"] != (tx_type == "genesis"):  # generated
+            return _reject("invalid system transaction")  # generated
+        if tx_type == "faucet" and outputs[0]["amount"] != 100:  # generated
+            return _reject("invalid faucet amount")  # generated
         return True, "OK"
 
-    inputs = tx.get("inputs", [])
     if not inputs:
         return _reject("non-system transaction must have inputs")
+    if tx_type == "stake" and not any(out["locked"] for out in outputs):  # generated
+        return _reject("stake requires a locked output")  # generated
+    if tx_type == "transfer" and any(out["locked"] for out in outputs):  # generated
+        return _reject("transfer cannot lock coins")  # generated
 
     seen_in_tx: set[str] = set()
     pending_spent: set[str] = set()
     for ptx in pending_txs:
-        if ptx.get("id") == tx.get("id"):
-            continue
         for pinp in ptx.get("inputs", []):
             pending_spent.add(utxo_key(pinp["txid"], pinp["out_index"]))
 
@@ -158,6 +179,11 @@ def validate_transaction(
         if tx_type in {"transfer", "stake"} and utxo.get("locked", False):
             return _reject(f"{tx_type} cannot spend locked output {key}")
 
+        if tx_type == "unstake" and not utxo["locked"]:  # generated
+            return _reject("unstake requires locked inputs")  # generated
+        if tx_type in {"stake", "unstake"} and any(out["address"] != owner for out in outputs):  # generated
+            return _reject("staking outputs must return to their owner")  # generated
+
         sig = inp.get("signature")
         pub_key = sender_public_key
         if pub_key is None and ":" in owner:
@@ -165,7 +191,7 @@ def validate_transaction(
             if parts[0].isdigit() and parts[1].isdigit():
                 pub_key = (int(parts[0]), int(parts[1]))
 
-        if sig is None or pub_key is None or not verify(sig_message, sig, pub_key):
+        if type(sig) is not int or pub_key is None or not verify(sig_message, sig, pub_key):  # generated
             return _reject(f"invalid signature on input {key}")
 
         input_sum += utxo["amount"]
@@ -175,19 +201,14 @@ def validate_transaction(
     if input_sum != output_sum:
         return _reject(f"inputs sum ({input_sum}) != outputs sum ({output_sum})")
 
-    #generated from there
     if tx_type == "unstake":
-        gen_total_locked = sum(u["amount"] for u in utxo_set.values() if u.get("locked", False))  # generated
-        gen_spent_locked = sum(  # generated
-            utxo_set[utxo_key(inp["txid"], inp["out_index"])]["amount"]  # generated
-            for inp in inputs  # generated
-            if utxo_set.get(utxo_key(inp["txid"], inp["out_index"]), {}).get("locked", False)  # generated
-        )  # generated
-        gen_new_locked = sum(out["amount"] for out in outputs if out.get("locked", False))  # generated
-        gen_remaining_locked = gen_total_locked - gen_spent_locked + gen_new_locked  # generated
-        if gen_remaining_locked <= 0:  # generated
+        # Replay queued changes in the same order as block creation.
+        projected = utxo_set.copy()  # generated
+        for pending in pending_txs:  # generated
+            apply_transaction(pending, projected)  # generated
+        apply_transaction(tx, projected)  # generated
+        if not any(out["locked"] for out in projected.values()):  # generated
             return _reject("unstake would leave no locked coins in the system")  # generated
-    # to there
 
     return True, "OK"
 

@@ -1,3 +1,4 @@
+# OpenAI Codex assisted with this revision. See the local commit for the exact changes.
 from __future__ import annotations
 
 import json
@@ -168,10 +169,19 @@ def create_block(
     )
 
     valid_txs = [reward_tx]
+    staged = utxo_set.copy()  # bot
+    apply_transaction(reward_tx, staged)  # bot
+    seen_ids = {reward_tx["id"]}  # bot
     for tx in pending_txs:  # bot
-        ok, _ = validate_transaction(tx, utxo_set, pending_txs=valid_txs)  # bot
+        if tx.get("type") not in {"faucet", "transfer", "stake", "unstake"}:  # bot
+            continue  # bot
+        if tx.get("id") in seen_ids:  # bot
+            continue  # bot
+        ok, _ = validate_transaction(tx, staged)  # bot
         if ok:  # bot
             valid_txs.append(tx)  # bot
+            seen_ids.add(tx["id"])  # bot
+            apply_transaction(tx, staged)  # bot
 
     header = {
         "index": block_number,
@@ -191,8 +201,8 @@ def create_block(
 
     header["signature"] = signature
 
-    for tx in valid_txs:
-        apply_transaction(tx, utxo_set)
+    utxo_set.clear()  # bot
+    utxo_set.update(staged)  # bot
 
     block = {
         "header": header,
@@ -211,6 +221,12 @@ def stake_coins(
     wallets: dict[str, Any],
     waiting_list: list[dict[str, Any]],
 ) -> bool:
+    if validator_name not in wallets:  # bot
+        print(f"REJECTED: unknown account {validator_name}")  # bot
+        return False  # bot
+    if type(amount) is not int or amount <= 0:  # bot
+        print("REJECTED: amount must be a positive integer")  # bot
+        return False  # bot
     account = wallets[validator_name]
     addr = account["address"]
     priv = tuple(account["private_key"])
@@ -218,7 +234,10 @@ def stake_coins(
 
     inputs = []
     gathered = 0
+    reserved = {f"{i['txid']}:{i['out_index']}" for tx in waiting_list for i in tx["inputs"]}  # bot
     for key, utxo in utxo_set.items():
+        if key in reserved:  # bot
+            continue  # bot
         if utxo["address"] == addr and not utxo.get("locked", False):
             txid, out_index = key.split(":")
             inputs.append({"txid": txid, "out_index": int(out_index)})
@@ -227,6 +246,7 @@ def stake_coins(
                 break
 
     if gathered < amount:
+        print(f"REJECTED: insufficient eligible coins (need {amount}, have {gathered})")  # bot
         return False
 
     outputs = [{"address": addr, "amount": amount, "locked": True}]
@@ -258,6 +278,12 @@ def unstake_coins(
     wallets: dict[str, Any],
     waiting_list: list[dict[str, Any]],
 ) -> bool:
+    if validator_name not in wallets:  # bot
+        print(f"REJECTED: unknown account {validator_name}")  # bot
+        return False  # bot
+    if type(amount) is not int or amount <= 0:  # bot
+        print("REJECTED: amount must be a positive integer")  # bot
+        return False  # bot
     account = wallets[validator_name]
     addr = account["address"]
     priv = tuple(account["private_key"])
@@ -266,7 +292,10 @@ def unstake_coins(
     inputs = []
     gathered = 0
 
+    reserved = {f"{i['txid']}:{i['out_index']}" for tx in waiting_list for i in tx["inputs"]}  # bot
     for key, utxo in utxo_set.items():
+        if key in reserved:  # bot
+            continue  # bot
 
         if utxo["address"] == addr and utxo.get("locked", False):
             txid, out_index = key.split(":")
@@ -277,6 +306,7 @@ def unstake_coins(
                 break
 
     if gathered < amount:
+        print(f"REJECTED: insufficient eligible coins (need {amount}, have {gathered})")  # bot
         return False
 
     outputs = [{"address": addr, "amount": amount, "locked": False}]
