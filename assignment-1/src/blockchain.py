@@ -2,7 +2,7 @@ import json
 import os
 from datetime import datetime, timezone
 
-from task_1 import sha256
+from sha256 import sha256
 from merkle_tree import MerkleTree
 
 DIFFICULTY_PREFIX = "00"
@@ -102,7 +102,7 @@ class Blockchain(object):
             nonce += 1
             header["nonce"] = nonce
             block_hash = self.header_hash(header)
-
+    
         block = {
             "header": header,
             "body": body,

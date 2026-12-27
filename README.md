@@ -59,4 +59,4 @@ The original hash implementation, Merkle tree, block storage and mining loop wer
 
 Files containing AI-assisted code: `blockchain.py`, `main.py`, `test_mining.py`, `test_verification.py`.
 
-The documentation was prepared with AI assistance. See [PROMPTS.md](PROMPTS.md) for the shared Claude conversation.
+The documentation was prepared with AI assistance. See [PROMPTS.md](assignment-1/report/PROMPTS.md) for the shared Claude conversation.

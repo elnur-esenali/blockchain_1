@@ -3,7 +3,7 @@ from pathlib import Path
 
 from blockchain import Blockchain
 from merkle_tree import MerkleTree
-from task_1 import sha256
+from sha256 import sha256
 
 
 AUTHOR = "Yelnur Yessenali"

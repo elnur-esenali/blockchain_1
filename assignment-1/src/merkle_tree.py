@@ -1,4 +1,4 @@
-from task_1 import sha256
+from sha256 import sha256
 
 
 class MerkleTree(object):
