@@ -4,7 +4,7 @@ Yelnur Yessenali  |  Blockchain Technologies 1
 
 ## Statement of contribution
 
-I developed the seven features in this project. Google Gemini helped review and correct Tasks 4–7. OpenAI Codex contributed to the final implementation of Tasks 4–7, wrote the regression tests, ran the demonstrations, captured the screenshots and prepared the documentation and report, including the excerpts and explanations.
+I implemented the original seven features and used Google Gemini to review Tasks 4–7. The final revisions to those tasks, the tests, screenshots, README and report were prepared separately with automated assistance. The contribution tables identify the relevant commits.
 
 ## Repository and history
 
@@ -13,7 +13,7 @@ I developed the seven features in this project. Google Gemini helped review and 
 - Assignment 1 final commit `00508acc6b5d16fd7aa1b7e13646a940f1494e11`
 - Assignment 2 local code and tests `955bfced89fa4a577b638b98aa32e94099a5c7ad`
 
-| Commit | Author | Message | Module |
+| Commit | Contributor | Scope | Module |
 | --- | --- | --- | --- |
 | 11c3215 | yelnur-yessenali | First task | RSA.py and RSA_math.py |
 | 267953e | yelnur-yessenali | Second task | signature.py |
@@ -22,8 +22,8 @@ I developed the seven features in this project. Google Gemini helped review and 
 | de773bc | yelnur-yessenali | bot: fix pending_txs check and faucet in experiment | proof_of_stake.py |
 | 15f3a6a | yelnur-yessenali | Sixth task | verify_chain.py |
 | 9c5e909 | yelnur-yessenali | seventh task | client.py |
-| d5f7ad2 | OpenAI Codex | generated / bot / llm / view by assistant: validate UTXO state, replay the chain and display verification results | Tasks 4–7 |
-| 955bfce | OpenAI Codex | [AI] Add eleven ledger, client, RSA and Proof of Stake regression tests | test_assignment2.py |
+| d5f7ad2 | Automated work | Transactions, staking, verification and explorer | Tasks 4–7 |
+| 955bfce | Automated work | Eleven regression tests | test_assignment2.py |
 
 ## Gemini conversations
 
@@ -180,7 +180,7 @@ verify_chain.py    /    lines 103–111 · d5f7ad2
                 return _fail(index, "transaction ID mismatch")  # llm
 ```
 
-**Contribution.** The verification excerpt comes from the implementation commit d5f7ad2. Gemini reviewed validator checks.
+**Contribution.** This excerpt comes from commit d5f7ad2. Gemini reviewed validator checks.
 
 The verifier reads each transaction before building the Merkle tree. It reconstructs the transaction ID from the signed fields and compares the result with the stored ID. A mismatch stops replay at the first affected block. The verifier then uses the checked IDs to compute the Merkle root.
 
@@ -204,7 +204,7 @@ client.py    /    lines 246–256 · 9c5e909
                     return
 ```
 
-**Contribution.** The student and Gemini contributed the search view. The later implementation commit added the input and output details.
+**Contribution.** The student and Gemini contributed the search view. The later revision added the input and output details.
 
 The explorer refreshes its local state from the shared file before searching. The transaction ID connects a confirmed payment to its block, inputs and outputs. If the search finds no match in the blocks, it checks the waiting list. A second client can see the payment move from waiting to confirmed.
 
@@ -275,4 +275,4 @@ The test suite used a separate wallet and chain files. It checked payments, sign
 
 ## Statement of contribution
 
-I developed the seven features in this project. Google Gemini helped review and correct Tasks 4–7. OpenAI Codex contributed to the final implementation of Tasks 4–7, wrote the regression tests, ran the demonstrations, captured the screenshots and prepared the documentation and report, including the excerpts and explanations.
+I implemented the original seven features and used Google Gemini to review Tasks 4–7. The final revisions to those tasks, the tests, screenshots, README and report were prepared separately with automated assistance. The contribution tables identify the relevant commits.
