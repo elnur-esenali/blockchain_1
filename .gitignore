@@ -1,0 +1,7 @@
+.venv/
+
+__pycache__/
+*.py[cod]
+
+wallet.json
+assignment-2/wallet.json

@@ -1,0 +1,21 @@
+{
+  "chain": [
+    {
+      "header": {
+        "index": 0,
+        "timestamp": "2026-12-20T15:09:32.324331+00:00",
+        "prev_hash": "",
+        "merkle_root": "4e17811011ec217ac84a9e037a82758a7de318342886a88a37ebabf90f52af73",
+        "miner": "genesis",
+        "nonce": 0
+      },
+      "body": [
+        "Genesis block"
+      ],
+      "hash": "449fdbd4b586cafa281d0a23061ae047aad1a197a6446a4448d1f962f4fd65cd"
+    }
+  ],
+  "pending_records": [
+    "500"
+  ]
+}
